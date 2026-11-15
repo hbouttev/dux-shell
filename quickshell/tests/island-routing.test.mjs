@@ -442,7 +442,7 @@ test("an IPC close takes down every surface showing the activity", () => {
     const source = readFileSync(new URL("../Services/PopoutService.qml", import.meta.url), "utf8");
     let islandShowing = {};
     const closed = [];
-    const service = functions(source, "    ", vm.createContext({
+    const context = vm.createContext({
         dankIslandRouter: {
             closeActivity: activity => {
                 if (!islandShowing[activity])
@@ -455,7 +455,9 @@ test("an IPC close takes down every surface showing the activity", () => {
         controlCenterPopout: { close: () => closed.push("popout:controlcenter") },
         notificationCenterPopout: null,
         dankLauncherV2Modal: { hide: () => closed.push("modal:launcher") }
-    }));
+    });
+    context.root = context;
+    const service = functions(source, "    ", context);
     islandShowing = { controlcenter: true, launcher: true };
     service.closeControlCenter();
     service.closeDankLauncherV2();
@@ -593,4 +595,65 @@ test("power menu shortcuts open in the island before the modal", () => {
 
     assert.equal(handler.close(), "POWERMENU_CLOSE_SUCCESS");
     assert.deepEqual(calls.splice(0), ["island:close:powermenu", "modal:close"], "close takes down both surfaces");
+});
+
+test("popout helpers open a popout that is not loaded yet", () => {
+    const source = readFileSync(new URL("../Services/PopoutService.qml", import.meta.url), "utf8");
+    const published = source.match(/onAppDrawerPopoutChanged: (.+)/)?.[1] ?? "";
+    const screen = { name: "internal" };
+    const calls = [];
+    const popout = {
+        shouldBeVisible: false,
+        setTriggerPosition: (x, y, width, section, target) => calls.push([x, y, width, section, target.name]),
+        open: () => calls.push("open"),
+        toggle: () => calls.push("toggle")
+    };
+    const context = vm.createContext({
+        appDrawerPopout: null,
+        _waitingForLoader: {},
+        CompositorService: { getFocusedScreen: () => screen },
+        BarWidgetService: { naturalPopoutAnchor: (target, item, section) => ({ trigger: { x: 500, y: 40, width: 0 }, section }) }
+    });
+    context.root = context;
+    const publish = () => {
+        context.appDrawerPopout = popout;
+        vm.runInContext(published, context);
+    };
+    const load = compiling => {
+        let active = false;
+        context.appDrawerPopout = null;
+        context.appDrawerLoader = {
+            get active() {
+                return active;
+            },
+            set active(on) {
+                active = on;
+                if (on && !compiling)
+                    publish();
+            }
+        };
+    };
+    const service = functions(source, "    ", context);
+
+    load(false);
+    service.toggleAppDrawer(10, 20, 30, "left", screen);
+    assert.deepEqual(calls.splice(0), [[10, 20, 30, "left", "internal"], "toggle"]);
+
+    load(false);
+    service.openAppDrawer();
+    assert.deepEqual(calls.splice(0), [[500, 40, 0, "center", "internal"], "open"], "no position falls back to the bar's center");
+
+    load(true);
+    service.openAppDrawer(10, 20, 30, "left", screen);
+    assert.deepEqual(calls, []);
+    publish();
+    publish();
+    assert.deepEqual(calls.splice(0), [[10, 20, 30, "left", "internal"], "open"], "a request made while compiling opens once");
+
+    load(true);
+    service.openAppDrawer(10, 20, 30, "left", screen);
+    service.closeAppDrawer();
+    assert.equal(context.appDrawerLoader.active, false, "closing cancels the load");
+    publish();
+    assert.deepEqual(calls, [], "a cancelled request stays cancelled");
 });
