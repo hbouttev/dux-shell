@@ -443,7 +443,7 @@ Item {
     function triggerHoverPopout() {
         if (pillClickAction) {
             triggerPopout();
-            return;
+            return false;
         }
         if (!hasPopout || !positionPopout())
             return;
