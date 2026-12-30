@@ -803,8 +803,11 @@ Item {
             return !!widgetItem.openHoverAtGlobalPoint(hit.globalX, hit.globalY);
         }
         if (typeof widgetItem.triggerHoverPopout === "function") {
-            widgetItem.triggerHoverPopout(hit.widgetId, _rowAtGlobalPoint(widgetItem, hit.globalX, hit.globalY));
-            return true;
+            if (widgetItem.triggerHoverPopout(hit.widgetId, _rowAtGlobalPoint(widgetItem, hit.globalX, hit.globalY)) !== false)
+                return true;
+            // No hover popout opened: wait for the cursor to leave rather than retrying on every point.
+            _hoverReopenSuppressedTrigger = _triggerKeyForHit(hit, hit.globalX, hit.globalY);
+            return false;
         }
         if (hit.widgetId === "notepadButton")
             return openNotepadHover(widgetItem);
