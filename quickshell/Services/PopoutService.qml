@@ -189,6 +189,13 @@ Singleton {
     onSystemUpdateModalLoaderChanged: _loaderRegistered("systemUpdateModalLoader")
     onProcessListModalLoaderChanged: _loaderRegistered("processListModalLoader")
     onNotepadPopoutLoaderChanged: _loaderRegistered("notepadPopoutLoader")
+    onControlCenterPopoutChanged: _loaderRegistered("controlCenterPopout")
+    onNotificationCenterPopoutChanged: _loaderRegistered("notificationCenterPopout")
+    onAppDrawerPopoutChanged: _loaderRegistered("appDrawerPopout")
+    onProcessListPopoutChanged: _loaderRegistered("processListPopout")
+    onBatteryPopoutChanged: _loaderRegistered("batteryPopout")
+    onVpnPopoutChanged: _loaderRegistered("vpnPopout")
+    onSystemUpdatePopoutChanged: _loaderRegistered("systemUpdatePopout")
 
     function _popoutStillPresented(popout) {
         return !!popout && (popout.shouldBeVisible === true || popout.isClosing === true);
@@ -202,6 +209,26 @@ Singleton {
             return;
         root[popoutName] = null;
         loader.active = false;
+    }
+
+    // prewarm() may still be compiling the source, and the popout then arrives after active is set.
+    function _withPopout(popoutName, loaderName, action) {
+        if (!root[popoutName]) {
+            if (!root[loaderName])
+                return;
+            root[loaderName].active = true;
+        }
+        _withLoader(popoutName, action);
+    }
+
+    function _closePopout(popoutName, loaderName) {
+        if (root[popoutName]) {
+            root[popoutName].close();
+            return;
+        }
+        delete _waitingForLoader[popoutName];
+        if (root[loaderName])
+            root[loaderName].active = false;
     }
 
     readonly property var _deferredUnloaders: ({
@@ -240,9 +267,17 @@ Singleton {
     }
 
     function setPosition(popout, x, y, width, section, screen) {
-        if (popout && popout.setTriggerPosition && arguments.length >= 6) {
+        const target = screen ?? CompositorService.getFocusedScreen();
+        if (!popout?.setTriggerPosition || !target || (!screen && popout.shouldBeVisible))
+            return;
+        if ("triggerScreen" in popout)
+            popout.triggerScreen = target;
+        if (screen) {
             popout.setTriggerPosition(x, y, width, section, screen);
+            return;
         }
+        const anchor = BarWidgetService.naturalPopoutAnchor(target, null, "center");
+        popout.setTriggerPosition(anchor.trigger.x, anchor.trigger.y, anchor.trigger.width, anchor.section, target, anchor.position, anchor.thickness, anchor.spacing, anchor.config);
     }
 
     function _sharedTriggerIsland(screen, activity) {
@@ -297,15 +332,15 @@ Singleton {
     function openControlCenter(x, y, width, section, screen) {
         if (routeToIsland("controlcenter", screen, false, section))
             return;
-        if (controlCenterPopout) {
+        _withPopout("controlCenterPopout", "controlCenterLoader", () => {
             setPosition(controlCenterPopout, x, y, width, section, screen);
             controlCenterPopout.open();
-        }
+        });
     }
 
     function closeControlCenter() {
         closeIslandActivity("controlcenter");
-        controlCenterPopout?.close();
+        _closePopout("controlCenterPopout", "controlCenterLoader");
     }
 
     function unloadControlCenter() {
@@ -315,24 +350,24 @@ Singleton {
     function toggleControlCenter(x, y, width, section, screen) {
         if (routeToIsland("controlcenter", screen, true, section))
             return;
-        if (controlCenterPopout) {
+        _withPopout("controlCenterPopout", "controlCenterLoader", () => {
             setPosition(controlCenterPopout, x, y, width, section, screen);
             controlCenterPopout.toggle();
-        }
+        });
     }
 
     function openNotificationCenter(x, y, width, section, screen) {
         if (routeToIsland("notificationcenter", screen, false))
             return;
-        if (notificationCenterPopout) {
+        _withPopout("notificationCenterPopout", "notificationCenterLoader", () => {
             setPosition(notificationCenterPopout, x, y, width, section, screen);
             notificationCenterPopout.open();
-        }
+        });
     }
 
     function closeNotificationCenter() {
         closeIslandActivity("notificationcenter");
-        notificationCenterPopout?.close();
+        _closePopout("notificationCenterPopout", "notificationCenterLoader");
     }
 
     function unloadNotificationCenter() {
@@ -342,21 +377,21 @@ Singleton {
     function toggleNotificationCenter(x, y, width, section, screen) {
         if (routeToIsland("notificationcenter", screen, true))
             return;
-        if (notificationCenterPopout) {
+        _withPopout("notificationCenterPopout", "notificationCenterLoader", () => {
             setPosition(notificationCenterPopout, x, y, width, section, screen);
             notificationCenterPopout.toggle();
-        }
+        });
     }
 
     function openAppDrawer(x, y, width, section, screen) {
-        if (appDrawerPopout) {
+        _withPopout("appDrawerPopout", "appDrawerLoader", () => {
             setPosition(appDrawerPopout, x, y, width, section, screen);
             appDrawerPopout.open();
-        }
+        });
     }
 
     function closeAppDrawer() {
-        appDrawerPopout?.close();
+        _closePopout("appDrawerPopout", "appDrawerLoader");
     }
 
     function unloadAppDrawer() {
@@ -364,10 +399,10 @@ Singleton {
     }
 
     function toggleAppDrawer(x, y, width, section, screen) {
-        if (appDrawerPopout) {
+        _withPopout("appDrawerPopout", "appDrawerLoader", () => {
             setPosition(appDrawerPopout, x, y, width, section, screen);
             appDrawerPopout.toggle();
-        }
+        });
     }
 
     // An open popout keeps its style, so a toggle closes what is shown.
@@ -380,14 +415,14 @@ Singleton {
     }
 
     function openProcessList(x, y, width, section, screen) {
-        if (processListPopout) {
+        _withPopout("processListPopout", "processListPopoutLoader", () => {
             _prepareProcessList(x, y, width, section, screen);
             processListPopout.open();
-        }
+        });
     }
 
     function closeProcessList() {
-        processListPopout?.close();
+        _closePopout("processListPopout", "processListPopoutLoader");
     }
 
     function unloadProcessListPopout() {
@@ -395,10 +430,10 @@ Singleton {
     }
 
     function toggleProcessList(x, y, width, section, screen) {
-        if (processListPopout) {
+        _withPopout("processListPopout", "processListPopoutLoader", () => {
             _prepareProcessList(x, y, width, section, screen);
             processListPopout.toggle();
-        }
+        });
     }
 
     property bool _dankDashWantsOpen: false
@@ -526,14 +561,14 @@ Singleton {
     }
 
     function openBattery(x, y, width, section, screen) {
-        if (batteryPopout) {
+        _withPopout("batteryPopout", "batteryPopoutLoader", () => {
             setPosition(batteryPopout, x, y, width, section, screen);
             batteryPopout.open();
-        }
+        });
     }
 
     function closeBattery() {
-        batteryPopout?.close();
+        _closePopout("batteryPopout", "batteryPopoutLoader");
     }
 
     function unloadBattery() {
@@ -541,21 +576,21 @@ Singleton {
     }
 
     function toggleBattery(x, y, width, section, screen) {
-        if (batteryPopout) {
+        _withPopout("batteryPopout", "batteryPopoutLoader", () => {
             setPosition(batteryPopout, x, y, width, section, screen);
             batteryPopout.toggle();
-        }
+        });
     }
 
     function openVpn(x, y, width, section, screen) {
-        if (vpnPopout) {
+        _withPopout("vpnPopout", "vpnPopoutLoader", () => {
             setPosition(vpnPopout, x, y, width, section, screen);
             vpnPopout.open();
-        }
+        });
     }
 
     function closeVpn() {
-        vpnPopout?.close();
+        _closePopout("vpnPopout", "vpnPopoutLoader");
     }
 
     function unloadVpn() {
@@ -563,22 +598,21 @@ Singleton {
     }
 
     function toggleVpn(x, y, width, section, screen) {
-        if (vpnPopout) {
+        _withPopout("vpnPopout", "vpnPopoutLoader", () => {
             setPosition(vpnPopout, x, y, width, section, screen);
             vpnPopout.toggle();
-        }
+        });
     }
 
     function openSystemUpdate(x, y, width, section, screen) {
-        if (systemUpdatePopout) {
-            if (arguments.length >= 5)
-                setPosition(systemUpdatePopout, x, y, width, section, screen);
+        _withPopout("systemUpdatePopout", "systemUpdateLoader", () => {
+            setPosition(systemUpdatePopout, x, y, width, section, screen);
             systemUpdatePopout.open();
-        }
+        });
     }
 
     function closeSystemUpdate() {
-        systemUpdatePopout?.close();
+        _closePopout("systemUpdatePopout", "systemUpdateLoader");
     }
 
     function unloadSystemUpdate() {
@@ -586,11 +620,10 @@ Singleton {
     }
 
     function toggleSystemUpdate(x, y, width, section, screen) {
-        if (systemUpdatePopout) {
-            if (arguments.length >= 5)
-                setPosition(systemUpdatePopout, x, y, width, section, screen);
+        _withPopout("systemUpdatePopout", "systemUpdateLoader", () => {
+            setPosition(systemUpdatePopout, x, y, width, section, screen);
             systemUpdatePopout.toggle();
-        }
+        });
     }
 
     property bool _settingsWantsOpen: false
